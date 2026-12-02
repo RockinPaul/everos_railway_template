@@ -6,6 +6,11 @@
 # Public entry point on Railway's PORT. EverOS ships no authentication, so everything except
 # /health and CORS preflights requires "Authorization: Bearer <API_TOKEN>". EverOS itself listens
 # on :8000 for the private network, where the official plugins (which send no header) reach it.
+#
+# Every proxy sends EverOS Host 127.0.0.1:8000. Since 1.8.0 EverOS answers 403 CROSS_SITE_REFUSED
+# to a public domain name in Host (its DNS-rebinding guard), which would refuse the public domain,
+# any custom domain, and Railway's healthcheck (Host: healthcheck.railway.app). The bearer token is
+# what guards this port; the Origin check stays in force (EVEROS_API__CORS_ORIGINS).
 :{$PORT} {
 	log {
 		output stdout
@@ -13,13 +18,18 @@
 
 	@health path /health
 	handle @health {
-		reverse_proxy 127.0.0.1:{$EVEROS_API__PORT}
+		reverse_proxy 127.0.0.1:{$EVEROS_API__PORT} {
+			header_up Host {upstream_hostport}
+		}
 	}
 
-	# Browsers send OPTIONS without Authorization; EverOS answers with its own CORS middleware.
+	# Browsers send OPTIONS without Authorization; EverOS answers with its own CORS middleware,
+	# which since 1.8.0 allows only the origins in EVEROS_API__CORS_ORIGINS.
 	@preflight method OPTIONS
 	handle @preflight {
-		reverse_proxy 127.0.0.1:{$EVEROS_API__PORT}
+		reverse_proxy 127.0.0.1:{$EVEROS_API__PORT} {
+			header_up Host {upstream_hostport}
+		}
 	}
 
 	@authed header Authorization "Bearer {$API_TOKEN}"
@@ -28,6 +38,7 @@
 			max_size 64MB
 		}
 		reverse_proxy 127.0.0.1:{$EVEROS_API__PORT} {
+			header_up Host {upstream_hostport}
 			flush_interval -1
 		}
 	}

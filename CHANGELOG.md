@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-02 — EverOS 1.8.0
+
+- `EVEROS_VERSION` 1.7.0 → 1.8.0 (through 1.7.1). Same resolved stack: openai 2.54.0, lancedb 0.34.0.
+- **Caddy now sends EverOS `Host: 127.0.0.1:8000`.** 1.8.0 answers `403 CROSS_SITE_REFUSED` to any public domain name in `Host` that is not in `[api] allowed_hosts`, `/health` included. With the old Caddyfile the Railway domain, a custom domain and Railway's healthcheck (`Host: healthcheck.railway.app`) were all refused, so the deploy would have failed its healthcheck. The bearer token remains the guard on the public port; the private port (`everos.railway.internal:8000`) is accepted as before.
+- **Browser apps on another origin are refused unless listed.** CORS used to allow every origin; now a request carrying an unknown `Origin` gets 403, preflights included, and `cors_origins = ["*"]` is refused at startup. List web UIs in `EVEROS_API__CORS_ORIGINS` (JSON list). curl, SDKs, MCP and the plugins send no `Origin` and are unaffected.
+- **Every accepted `/memory/add` is also written to a raw input log** under `/data/APP/PROJECT/.input_log/`, kept 30 days; attachments under 1 MiB are stored whole. Turn it off with `EVEROS_MEMORIZE__INPUT_LOG__ENABLED=false`.
+- From 1.7.1: each memcell's language is detected before its episode is written (one short extra LLM call per memcell), episode summaries are written offline, `hybrid` search ranks three recall lanes and its `top_k` counts episodes, foresight is removed, and `POST /memory/device/add` keeps per-speaker memory for one device.
+- Faster search on large stores (one BM25 query per search, a 1-bit vector index re-ranked on the stored vectors, waits for open-file headroom instead of failing), and LLM replies that hit the output cap, end in a trailing comma or arrive in a code fence are retried or repaired instead of failing.
+
+### Upgrading an existing deployment
+
+- Nothing to run. On the first start 1.8.0 removes the unused `foresight` index table and rebuilds each vector index once in the background; searches use the old index until then. Verified locally: a root initialised by 1.7.0 starts under 1.8.0 and serves `/health` through the new Caddyfile.
+- If a browser app on another domain calls your EverOS, add its origin to `EVEROS_API__CORS_ORIGINS` before or right after the update, or it gets 403.
+- Message ids changed upstream: do not resend, after the update, `/memory/add` batches the old version already accepted, or they are stored twice.
+- The new input log grows the volume by roughly 0.2 to 0.4 GB per million plain-text messages, more with images.
+
 ## 2026-11-02 — EverOS 1.5.1
 
 - `EVEROS_VERSION` 1.4.2 → 1.5.1. `openai` stays bounded below 3 upstream (`openai<3,>=1.0.0`).
